@@ -16,6 +16,28 @@ tagged AND baked into the image — see the redesign repo's `CLAUDE.md` §3.
 
 ---
 
+## Unreleased — one best-response underline per player (2026-11-18)
+
+### Fixed
+- **`draw_payoff_matrix(highlight="best_response")` drew ONE underline under the whole payoff pair** whenever either
+  player was best-responding in a cell, although its docstring promised "each player's weak best-response payoff".
+  Worksheet 2.1 asks students to find the cells "both players mark", which that figure could not show (L2 red team,
+  2026-11-17, four reviewers; Hari's yes to the engine change, 2026-11-18). Each mark is now a `_PayoffUnderline`
+  placed at DRAW time under the ink of its own number: the row player's under the first number, the column
+  player's under the second, so a cell both players mark carries two. The number's ink extent comes from glyph
+  outlines (`TextPath`) in points and is scaled by the renderer's points-to-pixels; prefix advance widths were tried
+  first and overshoot, since a mathtext box is wider than its ink. The underline is left out of layout, so no saved
+  extent moves.
+- **Blast radius, measured:** `tests/render_regression.py` over the six sheets that draw payoff matrices (2.1, 2.2,
+  5.1, 11.2, 12.1, 12.2), baseline captured from `945abbd` before the edit, `PYTHONHASHSEED` pinned on both sides and
+  a free pair agreeing: **13 of 461 figures changed, all 2.1 best-response states**; 448 byte-identical. No question
+  figure uses the overlay.
+- **New gate:** `tests/test_payoff_underline.py` measures each mark against the rendered ink of its own number at
+  100, 200 and 274 dpi, checks the marks are per player, and carries a red case (the old full-width line is
+  rejected).
+- **Not yet tagged or imaged.** 2.1 pins `v0.13.0`; the new tag and image are built when Lesson 2 goes back to
+  PrairieLearn after the term, and 2.1 repoints then.
+
 ## Unreleased — docstring correction (2026-10-15)
 
 ### Fixed

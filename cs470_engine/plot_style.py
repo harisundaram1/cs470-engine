@@ -2568,6 +2568,65 @@ def indifference_crossing(line_a, line_b):
     return (b2 - b1) / denom
 
 
+class _PayoffUnderline(mlines.Line2D):
+    """Underline ONE number of a payoff pair: the row player's (``part=0``) or the column player's (``part=1``).
+
+    The pair is a single centered mathtext string ``$(a,\\ b)$``, so where each number sits is known only to the
+    renderer that draws it (font, dpi, mathtext version). The segment is therefore placed at DRAW time, in display
+    pixels: the INK extent of each number, in points, comes from the glyph outlines (``TextPath``) of the prefixes
+    ``$($``, ``$(a$``, ``$(a,\\ $`` and ``$(a,\\ b$``, measured from the left edge of the text's layout box, and is
+    scaled by the renderer's points-to-pixels. (Prefix ADVANCE widths overshoot: a mathtext box is wider than its
+    ink, and an underline placed by advance widths starts under the parenthesis.) Nothing is snapshotted at
+    construction (F7): a retina redraw, a container font or a tight-bbox pass all re-measure. The gap below the
+    glyphs is an ink quantity, in points.
+    """
+
+    def __init__(self, text, a, b, part, *, color, linewidth, gap_pt=1.2, **kw):
+        super().__init__([0, 0], [0, 0], color=color, linewidth=linewidth,
+                         solid_capstyle="round", transform=mtransforms.IdentityTransform(), **kw)
+        self._pair_text = text
+        self._a, self._b = a, b
+        self.part = part
+        self._gap_pt = gap_pt
+        self.set_clip_on(False)
+        # Placed only at draw time; before that its data is a dummy point at the display origin, which a
+        # tight-bbox pass must not see. The segment always lies inside its cell, so leaving it out of layout
+        # changes no saved extent.
+        self.set_in_layout(False)
+
+    def span_px(self, renderer):
+        """``(x_left, x_right, y)`` of the segment, in display pixels, for this renderer."""
+        from matplotlib.textpath import TextPath
+
+        t = self._pair_text
+        bbox = t.get_window_extent(renderer)
+        prop = t.get_fontproperties()
+
+        def ink_x(s):
+            """x of every drawn outline vertex of mathtext ``s``, in points from the box's left edge."""
+            tp = TextPath((0, 0), s, prop=prop)
+            xs = tp.vertices[:, 0]
+            if tp.codes is not None:
+                xs = xs[tp.codes != MplPath.CLOSEPOLY]
+            return xs
+
+        if self.part == 0:
+            before, upto = "$($", f"$({self._a}$"
+        else:
+            before, upto = f"$({self._a},\\ $", f"$({self._a},\\ {self._b}$"
+        edge = ink_x(before).max()
+        xs = ink_x(upto)
+        lo, hi = xs[xs > edge + 1e-9].min(), xs.max()
+        ppx = renderer.points_to_pixels(1.0)
+        y = bbox.y0 - renderer.points_to_pixels(self._gap_pt)
+        return bbox.x0 + lo * ppx, bbox.x0 + hi * ppx, y
+
+    def draw(self, renderer):
+        x0, x1, y = self.span_px(renderer)
+        self.set_data([x0, x1], [y, y])
+        super().draw(renderer)
+
+
 def draw_payoff_matrix(
     ax,
     payoffs,
@@ -2590,7 +2649,10 @@ def draw_payoff_matrix(
     ``highlight`` selects an analysis overlay, all COMPUTED from ``payoffs``:
 
     - ``"none"``      — plain matrix.
-    - ``"best_response"`` — underline each player's weak best-response payoff.
+    - ``"best_response"`` — underline each player's weak best-response payoff:
+      the row player's mark sits under the FIRST number of the pair, the
+      column player's under the SECOND, so a cell that is a best response for
+      both players carries two underlines (``_PayoffUnderline``).
       With ``against={"player": "col"|0|1, "strategy": <idx or label>}`` only
       that player's best responses (in the fixed opponent context) are marked;
       otherwise both players' best responses are shown.
@@ -2625,13 +2687,13 @@ def draw_payoff_matrix(
     ax.set_axis_off()
 
     # --- analysis overlays (computed) -------------------------------------
-    br_cells = set()
+    br_by_player = (set(), set())   # (row player's best-response cells, column player's)
     nash_cells = set()
     deleted_rows, deleted_cols = set(), set()
     surviving = None
     if highlight == "best_response":
         if against is None:
-            br_cells = best_responses(payoffs, 0) | best_responses(payoffs, 1)
+            br_by_player = (best_responses(payoffs, 0), best_responses(payoffs, 1))
         else:
             who = against.get("player")
             who = 0 if who in (0, "row") else 1
@@ -2650,6 +2712,7 @@ def draw_payoff_matrix(
                     br_cells = {(i, j) for (i, j) in br_all if i == idx}
             else:
                 br_cells = br_all
+            br_by_player = (br_cells, set()) if who == 0 else (set(), br_cells)
     elif highlight == "nash":
         nash_cells = set(pure_nash(payoffs))
     elif highlight == "deletion":
@@ -2678,19 +2741,19 @@ def draw_payoff_matrix(
                 ))
             p_row, p_col = payoffs[i][j]
             txt = _format_pair(p_row, p_col)
-            ax.text(
+            pair = ax.text(
                 x0 + 0.5, y0 - 0.5, txt,
                 ha="center", va="center",
                 fontsize=st["payoff_fontsize"], color=COLORS["text"],
                 alpha=alpha, zorder=3,
             )
-            # best-response underline: mark the maximizing player's payoff(s)
-            if (i, j) in br_cells:
-                ax.plot(
-                    [x0 + 0.18, x0 + 0.82], [y0 - 0.72, y0 - 0.72],
-                    color=st["br_color"], linewidth=2.4, zorder=2,
-                    solid_capstyle="round",
-                )
+            # best-response underline: one per player, under that player's own number
+            for part in (0, 1):
+                if (i, j) in br_by_player[part]:
+                    a, b = _format_pair_parts(p_row, p_col)
+                    ax.add_artist(_PayoffUnderline(
+                        pair, a, b, part, color=st["br_color"], linewidth=2.4, zorder=2,
+                    ))
 
     # --- grid lines -------------------------------------------------------
     for j in range(m + 1):
@@ -2738,15 +2801,21 @@ def draw_payoff_matrix(
     return surviving
 
 
-def _format_pair(p_row, p_col):
-    """Format a payoff pair as mathtext ``$(a,\\ b)$`` (no Unicode minus)."""
+def _format_pair_parts(p_row, p_col):
+    """The two numbers of a payoff pair as mathtext fragments (no ``$``), exactly as ``_format_pair`` writes them."""
     def fmt(v):
         # Render ints without trailing .0; keep floats compact.
         if isinstance(v, float) and v.is_integer():
             v = int(v)
         s = f"{v}"
         return s.replace("-", "{-}")   # mathtext minus, avoids font fallback
-    return f"$({fmt(p_row)},\\ {fmt(p_col)})$"
+    return fmt(p_row), fmt(p_col)
+
+
+def _format_pair(p_row, p_col):
+    """Format a payoff pair as mathtext ``$(a,\\ b)$`` (no Unicode minus)."""
+    a, b = _format_pair_parts(p_row, p_col)
+    return f"$({a},\\ {b})$"
 
 
 # -----------------------------------------------------------------------------
