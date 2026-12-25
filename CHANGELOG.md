@@ -16,6 +16,12 @@ tagged AND baked into the image — see the redesign repo's `CLAUDE.md` §3.
 
 ---
 
+## 0.14.0 — released 2026-12-25
+
+The four entries below marked *Unreleased* ship here: the per-player best-response underline, two docstring
+corrections, and the balanced-outcome solver. Only the underline changes a figure (13 best-response states of worksheet
+2.1). Worksheet 2.1 pins this version; every other worksheet keeps its earlier pin.
+
 ## Unreleased — one best-response underline per player (2026-11-18)
 
 ### Fixed
@@ -35,8 +41,7 @@ tagged AND baked into the image — see the redesign repo's `CLAUDE.md` §3.
 - **New gate:** `tests/test_payoff_underline.py` measures each mark against the rendered ink of its own number at
   100, 200 and 274 dpi, checks the marks are per player, and carries a red case (the old full-width line is
   rejected).
-- **Not yet tagged or imaged.** 2.1 pins `v0.13.0`; the new tag and image are built when Lesson 2 goes back to
-  PrairieLearn after the term, and 2.1 repoints then.
+- **Tagged and imaged** as `v0.14.0` (2026-12-25), after the term, with 2.1's deploy.
 
 ## Unreleased — docstring correction (2026-10-15)
 
